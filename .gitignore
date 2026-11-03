@@ -1,0 +1,8 @@
+*.exe
+*.zip
+*.7z
+
+/downloads*/
+/urls*.txt
+*.part
+*.ytdl
