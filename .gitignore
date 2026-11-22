@@ -1,6 +1,10 @@
 *.exe
 *.zip
 *.7z
+/yt-dlp
+/ffmpeg
+/ffprobe
+/deno
 
 /downloads*/
 /urls*.txt

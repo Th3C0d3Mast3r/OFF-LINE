@@ -3,32 +3,37 @@
 > [!NOTE]
 > This repo is not an ORIGINAL WORK- rather, this is a quick setup based project. Big creds to `yt-dlp` project for making this software- in this repo, I am just going to provide a script by which you can bootstrap fast and start downloading the music!
 
-A small Windows PowerShell script that reads one YouTube URL per line from `urls.txt`, downloads audio using [yt-dlp](https://github.com/yt-dlp/yt-dlp), and converts it to MP3 using [FFmpeg](https://ffmpeg.org/).
+A small Windows and Linux bootstrapper that reads one YouTube URL per line from `urls.txt`, downloads audio using [yt-dlp](https://github.com/yt-dlp/yt-dlp), and converts it to MP3 using [FFmpeg](https://ffmpeg.org/).
 
 ## Requirements
 
-- A Windows PC with an Intel or AMD 64-bit processor and PowerShell 5.1 or later.
+- Windows 10 or later on an Intel or AMD 64-bit PC, with PowerShell 5.1 or later; or Linux on x86_64 or ARM64 with glibc.
+- On Linux, `curl`, `tar`, `xz`, and `unzip` must be installed.
 - An internet connection and space for your downloaded audio.
 
 ## Quick Setup
 
 ### 1. Get This Project
 
-On this repository's GitHub page, click **Code > Download ZIP**, then right-click the downloaded ZIP and choose **Extract All**. Open the extracted folder containing `download-mp3.ps1`.
+Download or clone this repository and open its folder in a terminal.
 
-### 2. Download yt-dlp
+### 2. Install The Tools
 
-Visit the [official yt-dlp releases page](https://github.com/yt-dlp/yt-dlp/releases/latest). Under **Assets** (click **Show all assets** if necessary), download **`yt-dlp.exe`**, not a source-code ZIP. Put it beside `download-mp3.ps1`.
+Windows (Command Prompt or PowerShell):
 
-### 3. Download FFmpeg
+```powershell
+.\setup.bat
+```
 
-Visit the [BtbN FFmpeg builds GitHub releases page](https://github.com/BtbN/FFmpeg-Builds/releases/latest).
+Linux:
 
-Under **Assets**, download **`ffmpeg-master-latest-win64-lgpl.zip`** (click **Show all assets** if needed). Right-click it and choose **Extract All**. Open the extracted folder, then its **`bin`** folder. Copy **both `ffmpeg.exe` and `ffprobe.exe`** beside `download-mp3.ps1`. You do not need `ffplay.exe`.
+```sh
+sh setup.sh
+```
 
-No installer, administrator permissions, or PATH changes are needed for this setup. Keep antivirus protection enabled and download only from the linked sources; no download is guaranteed risk-free.
+Setup downloads missing binaries from the latest [yt-dlp release](https://github.com/yt-dlp/yt-dlp/releases/latest), [FFmpeg builds](https://github.com/BtbN/FFmpeg-Builds/releases/tag/latest), and [Deno release](https://github.com/denoland/deno/releases/latest). Deno is needed for full YouTube support. The downloads are large. Existing files are kept, so rerunning setup does not update them. No administrator permissions or permanent PATH changes are needed.
 
-### 4. Add Your URLs
+### 3. Add Your URLs
 
 Create a plain text file named **`urls.txt`** in the project folder. Paste one YouTube URL per line, then save it. For example:
 
@@ -37,40 +42,35 @@ Create a plain text file named **`urls.txt`** in the project folder. Paste one Y
 https://www.youtube.com/watch?v=VIDEO_ID
 ```
 
-Blank lines and lines beginning with `#` are ignored. In File Explorer, enable **View > Show > File name extensions** (Windows 11) or **View > File name extensions** (Windows 10) to make sure the file is not accidentally named `urls.txt.txt`.
-
-Your folder should now look like this:
-
-```text
-project-folder/
-	download-mp3.ps1
-	yt-dlp.exe
-	ffmpeg.exe
-	ffprobe.exe
-	urls.txt
-```
-
-The executables and personal URL lists are not included with this repository; you add them locally.
+Blank lines and lines beginning with `#` are ignored. The executables and personal URL lists are not included with this repository.
 
 ## Run
 
-In File Explorer, open the project folder, type `powershell` in the address bar, and press Enter. Run:
+Windows:
 
 ```powershell
-.\download-mp3.ps1
+.\download-mp3.bat
 ```
 
-The script saves MP3 files in `downloads1`, using the video title and ID as the filename. It selects the best available audio and uses FFmpeg's highest-quality MP3 VBR setting. Conversion cannot improve the original source quality. A video URL containing a playlist parameter downloads only that video, not the entire playlist.
+Linux:
 
-To run yt-dlp directly instead, with output in `downloads`:
+```sh
+sh download-mp3.sh
+```
+
+Both launchers save MP3 files in `downloads1`, using the video title and ID as the filename. They select the best available audio and use FFmpeg's highest-quality MP3 VBR setting. Conversion cannot improve the original source quality. A video URL containing a playlist parameter downloads only that video, not the entire playlist.
+
+To run yt-dlp directly, for example to check its version:
 
 ```powershell
-.\yt-dlp.exe --ffmpeg-location . -f bestaudio/best -x --audio-format mp3 --audio-quality 0 --no-playlist -a urls.txt -P downloads
+.\yt-dlp.exe --version
 ```
 
-If the script reports missing FFmpeg tools, check that **both** `ffmpeg.exe` and `ffprobe.exe` are beside it or available on PATH.
+```sh
+./yt-dlp --version
+```
 
-If PowerShell blocks the script, use the direct yt-dlp command above instead; it does not require changing your execution policy.
+When using yt-dlp directly for YouTube, make Deno available on PATH or specify it with `--js-runtimes deno:PATH_TO_DENO`. Use `--ffmpeg-location .` to select the local FFmpeg tools. To update yt-dlp, run `./yt-dlp -U` on Linux or `.\yt-dlp.exe -U` on Windows. To refresh FFmpeg or Deno, remove the corresponding local binaries and rerun setup.
 
 ## Responsible Use and Fair Use
 

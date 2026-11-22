@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 
+$env:PATH = "$PSScriptRoot;$env:PATH"
 $downloader = Join-Path $PSScriptRoot 'yt-dlp.exe'
 $urlFile = Join-Path $PSScriptRoot 'urls.txt'
 
