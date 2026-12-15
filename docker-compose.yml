@@ -1,0 +1,59 @@
+# OFF-LINE
+#
+#   docker compose up -d --build     start the web UI   -> http://localhost:8765
+#   docker compose run --rm cli      use the interactive CLI instead
+#   docker compose down              stop it
+#
+# Downloads land in ./downloads next to this file (OFFLINE_DOWNLOADS moves them).
+#
+# Security: the UI can browse /downloads and write files, so by default it is
+# only published on 127.0.0.1 (this machine). To reach it from your LAN, set
+# OFFLINE_BIND (e.g. 0.0.0.0 or the server's LAN IP) AND OFFLINE_PASSWORD;
+# the server refuses to start exposed without a password. See README > Security.
+
+name: off-line
+
+x-common: &common
+  build:
+    context: .
+    args:
+      UID: ${UID:-1000}
+      GID: ${GID:-1000}
+  image: off-line:latest
+  volumes:
+    - ${OFFLINE_DOWNLOADS:-./downloads}:/downloads
+  environment:
+    TZ: ${TZ:-UTC}
+  # Hardening: nothing in the image is writable except /downloads and a small /tmp,
+  # no Linux capabilities, no privilege escalation, bounded resources.
+  read_only: true
+  tmpfs:
+    - /tmp:size=512m,mode=1777
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 256
+  mem_limit: ${OFFLINE_MEMORY:-2g}
+  cpus: ${OFFLINE_CPUS:-2}
+  init: true
+
+services:
+  ui:
+    <<: *common
+    container_name: off-line
+    environment:
+      TZ: ${TZ:-UTC}
+      YTW_PUBLISHED_BIND: ${OFFLINE_BIND:-127.0.0.1}
+      YTW_PASSWORD: ${OFFLINE_PASSWORD:-}
+      YTW_ALLOWED_HOSTS: ${OFFLINE_HOSTNAMES:-}
+    ports:
+      - "${OFFLINE_BIND:-127.0.0.1}:${OFFLINE_PORT:-8765}:8765"
+    restart: unless-stopped
+
+  cli:
+    <<: *common
+    profiles: ["cli"]
+    stdin_open: true
+    tty: true
+    entrypoint: ["python", "app/cli.py"]
+    command: []

@@ -10,3 +10,7 @@
 /urls*.txt
 *.part
 *.ytdl
+__pycache__/
+.env
+.claude
+.github

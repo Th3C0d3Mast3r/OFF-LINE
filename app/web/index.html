@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OFF-LINE · a friendly face for yt-dlp</title>
+  <meta name="description" content="OFF-LINE: a local web UI and CLI for yt-dlp. Paste links, pick a folder, choose options, download.">
+  <meta name="theme-color" content="#0B242A">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Comic+Neue:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+</head>
+<body>
+  <div class="halftone" aria-hidden="true"></div>
+
+  <!-- ================= INTRO: typed disclaimer + tool check ================= -->
+  <section id="intro" class="screen intro active" aria-label="Disclaimer">
+    <div class="intro-card panel">
+      <div class="intro-head">
+        <span class="intro-brand"><img src="/logo.svg" alt="" class="pixel" width="44" height="34"><span class="intro-title">OFF-LINE</span></span>
+        <button class="link-btn" id="intro-skip" title="Show everything now">skip typing</button>
+      </div>
+      <div class="typed" id="typed" aria-live="polite"></div>
+      <div class="intro-actions" id="intro-actions" hidden>
+        <button class="btn btn-primary btn-big" id="intro-go">Continue</button>
+        <span class="hint">or press Enter</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= HEADER ================= -->
+  <header class="topbar" id="topbar" hidden>
+    <button class="logo" id="logo" title="Back to start">
+      <img src="/logo.svg" alt="" class="pixel logo-img" width="38" height="29"><span class="logo-main">OFF-LINE</span>
+    </button>
+    <nav class="steps" id="steps" aria-label="Progress">
+      <button data-step="urls"><b>1</b> Links</button>
+      <button data-step="folder"><b>2</b> Folder</button>
+      <button data-step="options"><b>3</b> Options</button>
+      <button data-step="run"><b>4</b> Download</button>
+    </nav>
+    <button class="engine" id="engine" title="Tools status">…</button>
+  </header>
+
+  <main>
+    <!-- ================= SETUP (missing tools) ================= -->
+    <section id="setup" class="screen" aria-label="Set up tools">
+      <h1 class="title">The toolbox is <span>missing a few things.</span></h1>
+      <p class="subtitle">This app drives yt-dlp and FFmpeg. Here's what we found on this machine.</p>
+
+      <div class="panel">
+        <div class="caption">Toolbox check</div>
+        <ul class="tool-list" id="tool-list"></ul>
+        <p class="note" id="tool-note" hidden></p>
+      </div>
+
+      <div class="setup-row">
+        <div class="panel setup-opt">
+          <div class="caption">Option A</div>
+          <h2>Set it up for me</h2>
+          <p class="muted">Downloads the official builds into <code id="tools-dir"></code>. Nothing is installed system-wide.</p>
+          <ul class="checklist" id="install-list"></ul>
+          <div id="install-progress" class="install-progress"></div>
+          <div class="row">
+            <button class="btn btn-primary" id="install-go">Download and set up</button>
+            <button class="btn btn-ghost" id="install-cancel" hidden>Cancel</button>
+          </div>
+          <p class="bad-text" id="install-unavail" hidden>Automatic setup isn't available on this system. Use option B.</p>
+        </div>
+
+        <div class="panel setup-opt">
+          <div class="caption">Option B</div>
+          <h2>I'll do it myself</h2>
+          <p class="muted">Run one of these in a terminal, then check again.</p>
+          <div class="cmd-list" id="manual-cmds"></div>
+          <div class="row">
+            <button class="btn btn-ghost" id="recheck">Check again</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="nav-row">
+        <span class="muted small" id="setup-status"></span>
+        <button class="btn btn-primary btn-big" id="setup-continue">Continue</button>
+      </div>
+    </section>
+
+    <!-- ================= LANDING ================= -->
+    <section id="landing" class="screen" aria-label="Choose mode">
+      <h1 class="title">How do you want <span>to drive it?</span></h1>
+      <p class="subtitle">Same yt-dlp engine either way.</p>
+      <div class="choice-row">
+        <button class="panel choice" id="choose-cli">
+          <div class="art art-term" aria-hidden="true">
+            <div><i>$</i> python app/cli.py</div>
+            <div><i>&gt;</i> URL #1: <span class="cursor"></span></div>
+          </div>
+          <h2>Terminal</h2>
+          <p>Guided prompts in your shell. Scriptable with flags.</p>
+        </button>
+        <div class="vs" aria-hidden="true">or</div>
+        <button class="panel choice" id="choose-ui">
+          <div class="art art-ui" aria-hidden="true">
+            <div class="dots"><span></span><span></span><span></span></div>
+            <div class="bar-a"></div><div class="bar-b"></div>
+          </div>
+          <h2>Browser UI</h2>
+          <p>Add links, pick a folder, flip some switches.</p>
+        </button>
+      </div>
+    </section>
+
+    <!-- ================= CLI INSTRUCTIONS ================= -->
+    <section id="cli" class="screen" aria-label="CLI instructions">
+      <h1 class="title">Terminal <span>mode.</span></h1>
+      <div class="panel">
+        <div class="caption">The CLI runs in your shell, not in the browser. Start it with one of these:</div>
+        <div class="cmd-list" id="cli-cmds"></div>
+        <p class="muted small">Add <code>--help</code> to see every flag, or <code>--list-options</code> for all option keys.</p>
+      </div>
+      <div class="nav-row">
+        <button class="btn btn-ghost" data-go="landing">Back</button>
+        <button class="btn btn-primary" id="cli-to-ui">Use the browser UI instead</button>
+      </div>
+    </section>
+
+    <!-- ================= STEP 1: URLS ================= -->
+    <section id="urls" class="screen" aria-label="Add URLs">
+      <h1 class="title">Gather the <span>links.</span></h1>
+      <div class="panel">
+        <div class="caption">One at a time, or paste a whole pile. The list grows as long as you need.</div>
+        <form class="url-add" id="url-form" autocomplete="off">
+          <input id="url-input" type="text" placeholder="https://www.youtube.com/watch?v=..." aria-label="URL">
+          <button class="btn btn-primary" type="submit">Add</button>
+        </form>
+        <div class="url-tools">
+          <span class="counter" id="url-count">0 links</span>
+          <label class="btn btn-ghost btn-small">Import .txt<input type="file" id="url-file" accept=".txt,text/plain" hidden></label>
+          <button class="btn btn-ghost btn-small" id="url-clear">Clear all</button>
+        </div>
+        <ol class="url-list" id="url-list"></ol>
+        <div class="empty" id="url-empty">Nothing here yet. Paste a link above.</div>
+      </div>
+      <div class="nav-row">
+        <button class="btn btn-ghost" data-go="landing">Back</button>
+        <button class="btn btn-primary btn-big" id="urls-next">Next: pick a folder</button>
+      </div>
+    </section>
+
+    <!-- ================= STEP 2: FOLDER ================= -->
+    <section id="folder" class="screen" aria-label="Choose folder">
+      <h1 class="title">Where should it <span>land?</span></h1>
+      <div class="panel">
+        <div class="caption" id="fs-caption">Pick a folder</div>
+        <form class="path-bar" id="path-form">
+          <button type="button" class="btn btn-ghost btn-small" id="fs-up" title="Up one level">Up</button>
+          <input id="path-input" type="text" aria-label="Folder path" spellcheck="false">
+          <button class="btn btn-primary btn-small" type="submit">Go</button>
+        </form>
+        <div class="places" id="places"></div>
+        <div class="fs-grid" id="fs-grid"></div>
+        <form class="mkdir" id="mkdir-form" autocomplete="off">
+          <input id="mkdir-name" type="text" placeholder="New folder name">
+          <button class="btn btn-ghost btn-small" type="submit">Create folder here</button>
+        </form>
+        <div class="save-here" id="save-here"></div>
+      </div>
+      <div class="nav-row">
+        <button class="btn btn-ghost" data-go="urls">Back</button>
+        <button class="btn btn-primary btn-big" id="folder-next">Save here, next: options</button>
+      </div>
+    </section>
+
+    <!-- ================= STEP 3: OPTIONS ================= -->
+    <section id="options" class="screen" aria-label="Options">
+      <h1 class="title">Tune the <span>gadgets.</span></h1>
+      <div class="panel">
+        <div class="caption">Start from a preset, or open any group. Every switch maps to a real yt-dlp flag.</div>
+        <div class="presets" id="presets"></div>
+      </div>
+      <div id="groups"></div>
+      <div class="panel">
+        <div class="caption">The command we'll run for each link</div>
+        <pre class="code" id="cmd-preview">...</pre>
+        <div class="opt-error" id="opt-error" hidden></div>
+      </div>
+      <div class="nav-row">
+        <button class="btn btn-ghost" data-go="folder">Back</button>
+        <button class="btn btn-ghost btn-small" id="opts-reset">Reset to defaults</button>
+        <button class="btn btn-primary btn-big" id="opts-go">Start download</button>
+      </div>
+    </section>
+
+    <!-- ================= STEP 4: RUN ================= -->
+    <section id="run" class="screen" aria-label="Downloading">
+      <h1 class="title" id="run-title">Working <span>on it.</span></h1>
+      <div class="panel">
+        <div class="caption" id="run-dest"></div>
+        <div class="overall">
+          <div class="bar big"><div class="fill" id="overall-fill"></div></div>
+          <div class="overall-text" id="overall-text">0 / 0</div>
+        </div>
+        <div class="row">
+          <button class="btn btn-danger" id="run-cancel">Stop</button>
+          <button class="btn btn-primary" id="run-open" hidden>Open folder</button>
+          <button class="btn btn-ghost" id="run-again" hidden>New batch</button>
+          <button class="btn btn-ghost btn-small" id="log-toggle">Show log</button>
+        </div>
+      </div>
+      <div class="jobs" id="job-items"></div>
+      <pre class="code log" id="log" hidden></pre>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- ================= BLOCKING DIALOG (missing tools) ================= -->
+  <div class="modal" id="block" role="alertdialog" aria-modal="true" aria-labelledby="block-title" aria-describedby="block-text" hidden>
+    <div class="modal-card panel">
+      <div class="caption">Can't continue</div>
+      <h2 id="block-title">Missing tools.</h2>
+      <p id="block-text"></p>
+      <ul class="block-list" id="block-list"></ul>
+      <div class="row">
+        <button class="btn btn-primary" id="block-setup">Set up the tools</button>
+        <button class="btn btn-ghost" id="block-recheck">Check again</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="foot" id="foot" hidden>
+    <div class="foot-inner">
+      <p class="foot-credit">
+        The engine under the hood is <a href="https://github.com/yt-dlp/yt-dlp" target="_blank" rel="noopener">yt-dlp</a>,
+        with <a href="https://ffmpeg.org" target="_blank" rel="noopener">FFmpeg</a> doing the conversions.
+        OFF-LINE is only a wrapper around them; all credit goes to their contributors.
+      </p>
+      <div class="foot-row">
+        <span>&copy; 2026 <a class="me" href="https://deveshacharya.is-a.dev" target="_blank" rel="noopener">Devesh Acharya</a>. All rights reserved.</span>
+        <span class="foot-mid"><i class="diamond" aria-hidden="true"></i>Designed and built by <a class="me" href="https://deveshacharya.is-a.dev" target="_blank" rel="noopener">Devesh</a></span>
+        <button class="to-top" id="to-top" aria-label="Back to top" title="Back to top">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>

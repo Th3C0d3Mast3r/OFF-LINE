@@ -1,0 +1,28 @@
+# Keep the build context small: only app/, LICENSE and README.md are copied.
+.git
+.gitignore
+.claude
+.vscode
+.idea
+**/__pycache__
+**/*.pyc
+
+# Local binaries and personal data never go into the image
+*.exe
+*.zip
+*.7z
+*.tar.xz
+yt-dlp
+ffmpeg
+ffprobe
+deno
+downloads*/
+urls*.txt
+*.part
+*.ytdl
+
+# Docs and Windows/Linux launch scripts aren't needed inside the container
+docs/
+*.bat
+*.ps1
+*.sh
