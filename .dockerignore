@@ -26,3 +26,10 @@ docs/
 *.bat
 *.ps1
 *.sh
+
+# CI config is not needed in the image
+.github/
+
+# Local settings (may hold a password)
+.env
+.env.*

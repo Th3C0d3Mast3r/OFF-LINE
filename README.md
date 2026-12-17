@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img alt="Version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-8DBE96?style=flat-square&labelColor=0B242A" /></a>
+  <a href="CHANGELOG.md"><img alt="Version 1.0.1" src="https://img.shields.io/badge/version-1.0.1-8DBE96?style=flat-square&labelColor=0B242A" /></a>
   <a href="LICENSE"><img alt="License: CC0-1.0" src="https://img.shields.io/badge/license-CC0--1.0-2B845D?style=flat-square&labelColor=0B242A" /></a>
   <img alt="Python 3.8+" src="https://img.shields.io/badge/python-3.8%2B-2B845D?style=flat-square&labelColor=0B242A&logo=python&logoColor=8DBE96" />
   <img alt="No pip dependencies" src="https://img.shields.io/badge/pip%20dependencies-none-2B845D?style=flat-square&labelColor=0B242A" />
@@ -227,15 +227,84 @@ python app/cli.py -y --dry-run --preset mp3 -d ~/Music https://www.youtube.com/w
 
 ## Docker
 
-Everything in one image: Python, yt-dlp (via pip, with its default extras), FFmpeg (Debian) and Deno (official binary).
+Everything in one image: Python, yt-dlp (via pip, with its default extras), FFmpeg (Debian) and Deno (official binary). It runs the same on **Linux, Windows and macOS**, and saves to **any folder on your computer** that you choose.
+
+You build the image yourself from this repository. Nothing is downloaded from Docker Hub except the public base images. A ready-made image on Docker Hub is planned for [v1.0.2](CHANGELOG.md#v102--planned).
+
+**You need:** [Docker Engine](https://docs.docker.com/engine/install/) with the Compose plugin on Linux, or [Docker Desktop](https://www.docker.com/products/docker-desktop/) on Windows and macOS. Check with `docker compose version`.
+
+### 1. Get the code and pick your folder
 
 ```sh
-docker compose up -d --build      # web UI on http://localhost:8765
-docker compose run --rm cli       # the interactive CLI
+git clone https://github.com/Th3C0d3Mast3r/mp3-downloader-bootstrap.git
+cd mp3-downloader-bootstrap
+cp .env.example .env          # Windows PowerShell: copy .env.example .env
+```
+
+Open `.env` and set `OFFLINE_DOWNLOADS` to the folder you want your files in. It must **already exist**. Use an absolute path, with no `~` and no quotes:
+
+| Your computer | Example `.env` line | Notes |
+|---|---|---|
+| Linux | `OFFLINE_DOWNLOADS=/home/you/Music` | Also set `OFFLINE_UID` and `OFFLINE_GID` to the output of `id -u` and `id -g`, so the files belong to you. |
+| macOS | `OFFLINE_DOWNLOADS=/Users/you/Music` | Anything under `/Users` works out of the box. Other locations (an external drive under `/Volumes`) must be added in Docker Desktop > Settings > Resources > File sharing. |
+| Windows | `OFFLINE_DOWNLOADS=C:/Users/you/Music` | Forward slashes. Any drive letter works. If Docker Desktop asks to share the drive, allow it. |
+
+Leave it as `./downloads` to use the folder that ships with the repository.
+
+### 2a. Run it with Docker Compose (recommended)
+
+```sh
+docker compose up -d --build      # build the image and start the web UI on http://localhost:8765
+docker compose run --rm cli       # or: the interactive CLI in your terminal
 docker compose run --rm cli -y --preset mp3 https://www.youtube.com/watch?v=jNQXAC9IVRw
 docker compose logs -f            # follow the server log
-docker compose down               # stop
+docker compose down               # stop it (your files stay)
 ```
+
+These are the same on all three systems. Compose reads `.env` by itself.
+
+### 2b. Or with plain `docker build` and `docker run`
+
+No Compose, no `.env`: you pass everything on the command line. Use `--mount` rather than `-v`, so a mistyped folder gives an error instead of Docker silently creating an empty, root-owned one.
+
+**Linux** (bash):
+
+```sh
+docker build --build-arg UID=$(id -u) --build-arg GID=$(id -g) -t off-line .
+docker run -d --name off-line -p 127.0.0.1:8765:8765 \
+  -e YTW_PUBLISHED_BIND=127.0.0.1 -e YTW_HOST_DOWNLOADS="$HOME/Music" \
+  --mount type=bind,source="$HOME/Music",target=/downloads \
+  --read-only --tmpfs /tmp:size=512m --cap-drop ALL --security-opt no-new-privileges:true \
+  --restart unless-stopped off-line
+```
+
+**macOS** (zsh): the same two commands. You can leave out the two `--build-arg` options.
+
+**Windows** (PowerShell):
+
+```powershell
+docker build -t off-line .
+docker run -d --name off-line -p 127.0.0.1:8765:8765 `
+  -e YTW_PUBLISHED_BIND=127.0.0.1 -e YTW_HOST_DOWNLOADS="C:/Users/you/Music" `
+  --mount type=bind,source="C:/Users/you/Music",target=/downloads `
+  --read-only --tmpfs /tmp:size=512m --cap-drop ALL --security-opt no-new-privileges:true `
+  --restart unless-stopped off-line
+```
+
+Then open http://localhost:8765. To stop and remove it: `docker rm -f off-line`.
+
+`-e YTW_PUBLISHED_BIND=127.0.0.1` is required here. The container can't see where its port was published, so without it, it assumes it's exposed to the network and refuses to start without a password. Compose sets this for you. `YTW_HOST_DOWNLOADS` is optional: it only lets the UI show you the real folder name.
+
+### Updating
+
+The build installs the newest **stable** yt-dlp, Deno and Debian FFmpeg available on the day you build. After that, nothing updates by itself. An old yt-dlp is the most common reason YouTube downloads start failing, so rebuild every few weeks:
+
+```sh
+git pull
+docker compose build --pull --no-cache && docker compose up -d
+```
+
+With plain Docker: `git pull`, then rerun `docker build --pull --no-cache ...`, `docker rm -f off-line` and the `docker run` command. To build exactly a release rather than the latest `main`, clone with `git clone --branch v1.0.1 ...`.
 
 ### What each command actually does
 
@@ -248,29 +317,50 @@ docker compose down               # stop
 
 Nothing else runs: no database, no background workers, no outbound connections except the downloads you start (and services they use, such as SponsorBlock), plus Google Fonts loaded by your browser.
 
+### Where do my files go?
+
+A container can't see your disk. It only sees the folders you mount into it, and OFF-LINE mounts exactly **one**:
+
+```
+your computer                        inside the container
+OFFLINE_DOWNLOADS   <==== same folder ====>   /downloads
+(default ./downloads)
+```
+
+So when the folder screen shows `/downloads`, that **is** your `OFFLINE_DOWNLOADS` folder. Anything saved there, or in sub-folders you create in the UI, appears on your computer straight away and survives restarts and rebuilds. The folder screen also prints the real path on your computer.
+
+The UI deliberately can't browse the rest of your disk; that's part of the [security model](#security). To use several destinations, point `OFFLINE_DOWNLOADS` at a parent folder (such as `/home/you/Media` or `D:/Media`) and pick or create sub-folders in the UI. To change the folder later, edit `.env` and run `docker compose up -d`.
+
+**"bind source path does not exist"?** The folder in `OFFLINE_DOWNLOADS` doesn't exist yet (or has a typo). Create it and try again. Compose is set up not to create it for you, because Docker would create it owned by root, and the container couldn't write to it.
+
+**Shows "READ-ONLY" or "The container can't write here"? (Linux)** The container runs as UID/GID `1000:1000` (or your `OFFLINE_UID`/`OFFLINE_GID`), not root, and the folder belongs to someone else. That happens when Docker created the folder, when your user isn't UID 1000, or when the folder is on a VirtualBox shared folder (`root:vboxsf`). Fix it on the host, once:
+
+```sh
+sudo chown -R 1000:1000 /path/to/your/folder        # or ./downloads
+# or, if your user isn't 1000, build the image as you instead:
+OFFLINE_UID=$(id -u) OFFLINE_GID=$(id -g) docker compose up -d --build
+```
+
+On a VirtualBox shared folder (`/media/sf_*`), `chown` doesn't work. Point `OFFLINE_DOWNLOADS` at a folder on the VM's own disk and copy files across, or mount the share with your user's `uid`/`gid`. The UI and `docker compose logs` both tell you the exact UIDs involved. On Windows and macOS, Docker Desktop handles ownership for you, so this doesn't come up.
+
 ### Settings
 
-Files land in **`./downloads`** next to `docker-compose.yml`. Change it, and other settings, with environment variables or a `.env` file next to the compose file:
+All set in `.env` next to `docker-compose.yml` (start from [`.env.example`](.env.example)), or as environment variables:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OFFLINE_DOWNLOADS` | `./downloads` | Host folder mounted at `/downloads` |
-| `OFFLINE_PORT` | `8765` | Host port for the UI |
-| `OFFLINE_BIND` | `127.0.0.1` | Host interface the port is published on. Anything else **requires** `OFFLINE_PASSWORD` |
+| `OFFLINE_DOWNLOADS` | `./downloads` | Folder on your computer mounted at `/downloads`. Must exist |
+| `OFFLINE_UID` / `OFFLINE_GID` | `1000` | Linux only: the user the container runs as, and so the owner of downloaded files. Set to your own (`id -u`, `id -g`) |
+| `OFFLINE_PORT` | `8765` | Port for the UI on your computer |
+| `OFFLINE_BIND` | `127.0.0.1` | Interface the port is published on. Anything else **requires** `OFFLINE_PASSWORD` |
 | `OFFLINE_PASSWORD` | *(none)* | Login for the UI (at least 10 characters). Required when exposed |
 | `OFFLINE_HOSTNAMES` | *(none)* | Host names you'll open it under, e.g. `offline.lan,.home.arpa`. IPs and `localhost` always work |
 | `OFFLINE_MEMORY` / `OFFLINE_CPUS` | `2g` / `2` | Resource caps for the container |
-| `UID` / `GID` | `1000` | Owner of the files written to the volume (match your Linux user, see `id -u`) |
 | `TZ` | `UTC` | Container time zone |
 
-Build arguments: `PYTHON_VERSION` (3.12), `YTDLP_VERSION` (latest), `DENO_TAG` (`bin`, i.e. latest).
+They're not called plain `UID`/`GID` because bash treats `UID` as a read-only variable, so `UID=... docker compose up` fails.
 
-```sh
-# Example: downloads into your Music folder, files owned by you
-OFFLINE_DOWNLOADS=~/Music UID=$(id -u) GID=$(id -g) docker compose up -d --build
-```
-
-> To update yt-dlp inside the image, rebuild: `docker compose build --no-cache && docker compose up -d`.
+Build arguments: `PYTHON_VERSION` (3.12), `YTDLP_VERSION` (latest stable), `DENO_TAG` (`bin`, i.e. latest stable), `UID`/`GID` (1000).
 
 ### On a home server
 
@@ -280,8 +370,9 @@ By default the UI only answers on the server itself. To use it from other device
 OFFLINE_BIND=192.168.1.20                 # the server's LAN IP (or 0.0.0.0 for all interfaces)
 OFFLINE_PASSWORD=pick-a-long-passphrase    # required; the container refuses to start without it
 OFFLINE_HOSTNAMES=offline.lan              # only if you use a host name instead of the IP
-UID=1000
-GID=1000
+OFFLINE_DOWNLOADS=/srv/media/music         # an existing folder on the server
+OFFLINE_UID=1000
+OFFLINE_GID=1000
 ```
 
 Then open `http://192.168.1.20:8765` and log in (any user name, your password). Recommended:
@@ -428,7 +519,7 @@ These aren't hypothetical. Know them before you deploy.
 - [ ] `/downloads` is on storage where filling it up won't take other services down.
 - [ ] The container is blocked from your LAN at the firewall (risk 3) if you have unauthenticated devices.
 - [ ] `.env` is not committed (it's in `.gitignore`) and not readable by other users: `chmod 600 .env`.
-- [ ] `UID`/`GID` match a normal user, never `0` (root).
+- [ ] `OFFLINE_UID`/`OFFLINE_GID` match a normal user, never `0` (root).
 
 ### What to keep an eye on
 
@@ -446,6 +537,12 @@ These aren't hypothetical. Know them before you deploy.
 <br />
 
 ## Troubleshooting
+
+<details>
+<summary><b>Docker: the folder screen shows /downloads as READ-ONLY, or I can't find my files</b></summary>
+
+`/downloads` in the container is `./downloads` (or `OFFLINE_DOWNLOADS`) on your computer. It's not a separate place. "Read-only" means the folder is owned by a different user than the container's. Run `sudo chown -R 1000:1000 ./downloads` on the host, or rebuild with `OFFLINE_UID=$(id -u) OFFLINE_GID=$(id -g) docker compose up -d --build`. See [Where do my files go?](#where-do-my-files-go)
+</details>
 
 <details>
 <summary><b>"Address already in use" / the page won't open</b></summary>
@@ -474,7 +571,7 @@ A running process keeps the `PATH` it started with. Stop OFF-LINE (<kbd>Ctrl</kb
 <details>
 <summary><b>Downloads in Docker are owned by root / the wrong user</b></summary>
 
-Build with your IDs: `UID=$(id -u) GID=$(id -g) docker compose up -d --build`.
+Build with your IDs: `OFFLINE_UID=$(id -u) OFFLINE_GID=$(id -g) docker compose up -d --build`.
 </details>
 
 <br />
@@ -507,6 +604,8 @@ None of these projects are affiliated with or endorse OFF-LINE, and their binari
 | Version | What | Status |
 |---|---|---|
 | v1.0.0 | Web UI, guided CLI, toolbox check and setup, Docker, security hardening | Released 2026-12-15 |
+| v1.0.1 | Docker on Linux, Windows and macOS, saving to any folder you choose | Released 2026-12-17 |
+| v1.0.2 | Ready-made image on Docker Hub, rebuilt automatically for new stable yt-dlp, Deno and FFmpeg releases | Planned |
 | v1.1.0 | Spotify support (if it can be done properly) | Planned |
 | v2.0.0 | Stable multi-source downloads | Planned |
 

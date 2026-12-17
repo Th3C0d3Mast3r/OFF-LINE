@@ -8,6 +8,8 @@ Every notable change to OFF-LINE is recorded here. Versions follow [Semantic Ver
 |---|---|---|---|
 | [v2.0.0](#v200--planned) | Stable multi-source downloads: many sites and services through one flow | Not yet released | Planned |
 | [v1.1.0](#v110--planned) | Spotify support (if it can be done properly) | Not yet released | Planned |
+| [v1.0.2](#v102--planned) | Ready-made image on Docker Hub, rebuilt automatically for new stable yt-dlp, Deno and FFmpeg releases | Not yet released | Planned |
+| [v1.0.1](#v101--2026-12-17) | Docker on Linux, Windows and macOS, saving to any folder you choose; read-only folder fix | 2026-12-17 | Yes |
 | [v1.0.0](#v100--2026-12-15) | First release: web UI, guided CLI, toolbox check and setup, Docker, security hardening | 2026-12-15 | Yes |
 
 <br />
@@ -27,6 +29,41 @@ Nothing here is built yet. The scope may change before release.
 Spotify audio is DRM-protected, and OFF-LINE will not break DRM. The likely approach is to read the track metadata from Spotify and find a matching source with yt-dlp, the way tools such as spotDL do. Whether that ships depends on getting the matching reliable and staying within Spotify's terms.
 
 Nothing here is built yet. The scope may change before release.
+
+<br />
+
+## v1.0.2 · Planned
+
+**Goal:** a ready-made image on Docker Hub, so nobody has to build it.
+
+- Published as `<user>/offline` for `linux/amd64` and `linux/arm64`, tagged `1.0.2`, `1.0`, `1`, `latest`, plus a dated tag for every rebuild.
+- Rebuilt automatically when yt-dlp, Deno or Debian's FFmpeg ships a new **stable** release (pre-releases and nightlies are ignored), or when the base image gets security updates.
+- Each build is scanned, and not published if it has a critical vulnerability that already has a fix.
+
+The GitHub Actions workflow for this is already in the repository, but it stays switched off (every run is skipped) until Docker Hub credentials are configured. Building the image yourself, as in v1.0.1, keeps working.
+
+<br />
+
+## v1.0.1 · 2026-12-17
+
+**Docker is now a proper way to run OFF-LINE on Linux, Windows and macOS, saving to any folder on your computer.**
+
+### Fixed
+- **Docker: download folder showed as READ-ONLY.** If `./downloads` didn't exist, `docker compose up` created it as root, and the container (which runs as UID 1000) couldn't write to it. The repository now ships an empty `downloads/` folder, so a fresh clone already has it owned by you.
+- **Compose no longer creates a missing downloads folder.** A wrong or missing `OFFLINE_DOWNLOADS` path now stops with "bind source path does not exist", instead of Docker quietly making an empty, root-owned folder.
+- **`UID=$(id -u) docker compose up` didn't work.** bash treats `UID` as read-only, so the documented command failed. The settings are now `OFFLINE_UID` and `OFFLINE_GID`. If you set `UID`/`GID` in a `.env`, rename them.
+
+### Added
+- **Save anywhere, on any OS.** Set `OFFLINE_DOWNLOADS` to any existing folder: `/home/you/Music` on Linux, `/Users/you/Music` on macOS, `C:/Users/you/Music` on Windows.
+- `.env.example`, a commented settings file to copy to `.env`.
+- README: step-by-step Docker instructions for Linux, Windows and macOS, both with Docker Compose and with plain `docker build` / `docker run`, plus how to update.
+- The folder screen in Docker names the real folder on your computer (for example `./downloads` next to `docker-compose.yml`) and how to change it with `OFFLINE_DOWNLOADS`.
+- When the container can't write to a folder, the UI explains why (container UID vs folder owner) and shows the exact `chown` command. The same warning is printed in `docker compose logs` at startup.
+- A clearer error when creating a folder isn't permitted.
+- README: a "Where do my files go?" section for Docker, plus a troubleshooting entry.
+
+### Not in this release
+- No Docker Hub image yet; you build it from the repository. That's [v1.0.2](#v102--planned).
 
 <br />
 

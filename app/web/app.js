@@ -536,8 +536,10 @@
     $("#path-input").value = d.path;
     $("#fs-up").disabled = !d.parent;
     const plat = state.info?.platform || "";
+    const hostDir = state.info?.host_downloads || "./downloads";
+    const hostNice = hostDir.startsWith("./") || hostDir === "." ? hostDir + " (next to docker-compose.yml)" : hostDir;
     $("#fs-caption").textContent = plat === "docker"
-      ? "Browsing the downloads folder mounted into Docker. Files appear on your computer there."
+      ? `Docker can only see one folder of your computer: ${hostNice}. It shows up here as /downloads.`
       : `Browsing this ${plat.startsWith("win") ? "Windows" : plat === "darwin" ? "Mac" : "Linux"} machine. Click a folder to open it.`;
 
     const places = $("#places");
@@ -569,6 +571,20 @@
     here.className = "save-here" + (!d.exists ? " warn" : !d.writable ? " bad" : "");
     here.innerHTML = `<b>${!d.exists ? "Will create" : !d.writable ? "Read-only" : "Saving to"}</b><span></span>`;
     here.lastChild.textContent = d.path;
+    if (plat === "docker" && d.path.startsWith("/downloads")) {
+      const host = document.createElement("span");
+      host.className = "host";
+      host.innerHTML = "On your computer: <code></code>. To use a different folder, set <code>OFFLINE_DOWNLOADS</code> in <code>.env</code> and run <code>docker compose up -d</code>.";
+      host.querySelector("code").textContent = hostDir.replace(/\/$/, "") + d.path.slice("/downloads".length);
+      here.appendChild(host);
+    }
+    const help = $("#fs-help"), a = d.access;
+    help.hidden = !a;
+    if (a) {
+      $("#fs-help-why").textContent = `OFF-LINE runs as user ${a.uid}:${a.gid} inside Docker, but this folder belongs to ${a.owner_uid}:${a.owner_gid}` +
+        (a.owner_uid === 0 ? " (root). That usually means Docker created it because it didn't exist yet." : ".");
+      $("#fs-help-cmd").textContent = `sudo chown -R ${a.uid}:${a.gid} ${a.host.includes(" ") ? JSON.stringify(a.host) : a.host}`;
+    }
     $("#folder-next").disabled = d.exists && !d.writable;
   }
   const join = (a, b, sep) => (a.endsWith(sep) ? a + b : a + sep + b);

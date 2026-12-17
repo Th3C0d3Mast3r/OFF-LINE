@@ -1,0 +1,255 @@
+# Keeps the Docker Hub image of OFF-LINE current with its upstream tools.
+#
+# Rebuilds and pushes when any of these change (stable releases only):
+#   - yt-dlp           latest stable on PyPI (nightlies are pre-releases, ignored)
+#   - Deno             latest GitHub release that isn't a pre-release, once its
+#                      official denoland/deno:bin-X.Y.Z image exists
+#   - FFmpeg           Debian's ffmpeg package in the base image (that's where
+#                      FFmpeg security fixes reach this image)
+#   - python:*-slim    the base image digest (Debian + Python security updates)
+# ...and whenever you push a release tag such as v1.0.1.
+#
+# Triggers: a poll every 6 hours, a release tag, a manual run, or a
+# repository_dispatch "webhook" (event type: upstream-release).
+#
+# Needs, in Settings > Secrets and variables > Actions:
+#   variable  DOCKERHUB_USERNAME   your Docker Hub user name
+#   secret    DOCKERHUB_TOKEN      a Docker Hub access token (Read & Write)
+#   variable  DOCKERHUB_IMAGE      optional, defaults to <username>/offline
+#
+# Dormant until then: while DOCKERHUB_USERNAME isn't set, every run is skipped
+# (no failures, no emails). Docker Hub publishing is planned for v1.0.2.
+
+name: Docker Hub
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  push:
+    tags: ["v*.*.*"]
+  repository_dispatch:
+    types: [upstream-release]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Rebuild even if nothing changed upstream"
+        type: boolean
+        default: false
+      skip_scan:
+        description: "Skip the critical-CVE gate (emergency use only)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # to record the upstream versions in .github/upstream-versions.json
+
+concurrency:
+  group: dockerhub-publish
+  cancel-in-progress: false
+
+env:
+  STATE_FILE: .github/upstream-versions.json
+
+jobs:
+  check:
+    name: Check upstream releases
+    # Skipped (not failed) until Docker Hub is configured. Planned for v1.0.2.
+    if: vars.DOCKERHUB_USERNAME != ''
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.detect.outputs.changed }}
+      reason: ${{ steps.detect.outputs.reason }}
+      ytdlp: ${{ steps.detect.outputs.ytdlp }}
+      deno: ${{ steps.detect.outputs.deno }}
+      ffmpeg: ${{ steps.detect.outputs.ffmpeg }}
+      base: ${{ steps.detect.outputs.base }}
+      python: ${{ steps.detect.outputs.python }}
+      app_tag: ${{ steps.detect.outputs.app_tag }}
+      is_latest: ${{ steps.detect.outputs.is_latest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect versions
+        id: detect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force || 'false' }}
+        run: |
+          set -euo pipefail
+          prev() { [ -f "$STATE_FILE" ] && jq -r --arg k "$1" '.[$k] // ""' "$STATE_FILE" || echo ""; }
+
+          # Python base image, as pinned in the Dockerfile
+          python=$(sed -nE 's/^ARG PYTHON_VERSION=([0-9.]+).*/\1/p' Dockerfile | head -1)
+          [ -n "$python" ] || { echo "::error::PYTHON_VERSION not found in Dockerfile"; exit 1; }
+
+          # yt-dlp: PyPI's info.version is the newest stable (pre-releases excluded)
+          ytdlp=$(curl -fsSL https://pypi.org/pypi/yt-dlp/json | jq -r .info.version)
+          [[ "$ytdlp" =~ ^[0-9]{4}\.[0-9]{1,2}\.[0-9]{1,2}(\.[0-9]+)?$ ]] \
+            || { echo "::warning::Unexpected yt-dlp version '$ytdlp', keeping previous"; ytdlp=$(prev ytdlp); }
+
+          # Deno: GitHub "latest" never returns drafts or pre-releases; double-check anyway
+          auth=(); [ -n "${GH_TOKEN:-}" ] && auth=(-H "Authorization: Bearer $GH_TOKEN")
+          deno=$(curl -fsSL "${auth[@]}" https://api.github.com/repos/denoland/deno/releases/latest \
+                 | jq -r 'select(.prerelease == false and .draft == false) | .tag_name' | sed 's/^v//')
+          if ! [[ "$deno" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::warning::Unexpected Deno version '$deno', keeping previous"; deno=$(prev deno)
+          elif ! docker buildx imagetools inspect "denoland/deno:bin-$deno" >/dev/null 2>&1; then
+            echo "::notice::denoland/deno:bin-$deno isn't published yet, keeping previous"; deno=$(prev deno)
+          fi
+
+          # Base image digest (Debian + Python security updates land here)
+          base=$(docker buildx imagetools inspect "python:${python}-slim" | awk '/^Digest:/{print $2; exit}')
+
+          # FFmpeg as Debian ships it in that base image
+          ffmpeg=$(docker run --rm "python:${python}-slim" sh -c \
+                   'apt-get update -qq >/dev/null 2>&1 && apt-cache policy ffmpeg' | awk '/Candidate:/{print $2}')
+
+          for v in ytdlp deno base ffmpeg; do
+            [ -n "${!v}" ] || { echo "::error::Could not determine $v"; exit 1; }
+          done
+
+          # Which app version to build: the pushed tag, or the newest stable vX.Y.Z tag
+          newest=$(git tag -l 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          [ -n "$newest" ] || { echo "::error::No vX.Y.Z release tag yet. Tag a release first."; exit 1; }
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then app_tag="$GITHUB_REF_NAME"; else app_tag="$newest"; fi
+          is_latest=$([ "$app_tag" = "$newest" ] && echo true || echo false)
+
+          reason=""
+          [ "$ytdlp"  != "$(prev ytdlp)" ]  && reason+="yt-dlp $(prev ytdlp) -> $ytdlp; "
+          [ "$deno"   != "$(prev deno)" ]   && reason+="Deno $(prev deno) -> $deno; "
+          [ "$ffmpeg" != "$(prev ffmpeg)" ] && reason+="FFmpeg $(prev ffmpeg) -> $ffmpeg; "
+          [ "$base"   != "$(prev base)" ]   && reason+="base image updated; "
+          [ "$app_tag" != "$(prev app_tag)" ] && reason+="app $app_tag; "
+          [ "${GITHUB_EVENT_NAME}" = "push" ] && reason+="release tag pushed; "
+          [ "$FORCE" = "true" ] && reason+="manual force; "
+
+          changed=$([ -n "$reason" ] && echo true || echo false)
+          {
+            echo "changed=$changed"; echo "reason=${reason%; }"
+            echo "ytdlp=$ytdlp"; echo "deno=$deno"; echo "ffmpeg=$ffmpeg"; echo "base=$base"
+            echo "python=$python"; echo "app_tag=$app_tag"; echo "is_latest=$is_latest"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Upstream check"
+            echo "| | version |"; echo "|---|---|"
+            echo "| OFF-LINE | $app_tag |"; echo "| yt-dlp | $ytdlp |"; echo "| Deno | $deno |"
+            echo "| FFmpeg (Debian) | $ffmpeg |"; echo "| python:${python}-slim | \`${base:7:12}\` |"
+            echo; echo "**Rebuild:** $changed ${reason:+(${reason%; })}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Build, scan and push
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ${{ vars.DOCKERHUB_IMAGE || format('{0}/offline', vars.DOCKERHUB_USERNAME) }}
+    steps:
+      - name: Check configuration
+        env:
+          HUB_USER: ${{ vars.DOCKERHUB_USERNAME }}
+          HUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          [ -n "$HUB_USER" ] || { echo "::error::Set the DOCKERHUB_USERNAME repository variable"; exit 1; }
+          [ -n "$HUB_TOKEN" ] || { echo "::error::Set the DOCKERHUB_TOKEN repository secret"; exit 1; }
+
+      - name: Check out the release
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check.outputs.app_tag }}
+
+      - name: Work out tags
+        id: meta
+        env:
+          APP_TAG: ${{ needs.check.outputs.app_tag }}
+          IS_LATEST: ${{ needs.check.outputs.is_latest }}
+        run: |
+          set -euo pipefail
+          v="${APP_TAG#v}"; minor="${v%.*}"; major="${v%%.*}"; stamp=$(date -u +%Y%m%d)
+          tags="$IMAGE:$v,$IMAGE:$minor,$IMAGE:$v-$stamp"
+          [ "$major" != "0" ] && tags="$tags,$IMAGE:$major"
+          [ "$IS_LATEST" = "true" ] && tags="$tags,$IMAGE:latest"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          echo "Tags: $tags" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build for the scan (amd64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          pull: true
+          load: true
+          tags: offline:scan
+          platforms: linux/amd64
+          build-args: |
+            PYTHON_VERSION=${{ needs.check.outputs.python }}
+            YTDLP_VERSION=${{ needs.check.outputs.ytdlp }}
+            DENO_TAG=bin-${{ needs.check.outputs.deno }}
+          cache-to: type=gha,mode=max
+
+      - name: Gate on critical CVEs that already have a fix
+        if: ${{ !inputs.skip_scan }}
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image \
+            --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress offline:scan
+
+      - name: Build and push (amd64 + arm64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          pull: true
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            PYTHON_VERSION=${{ needs.check.outputs.python }}
+            YTDLP_VERSION=${{ needs.check.outputs.ytdlp }}
+            DENO_TAG=bin-${{ needs.check.outputs.deno }}
+          labels: |
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.created=${{ steps.meta.outputs.created }}
+            io.off-line.yt-dlp=${{ needs.check.outputs.ytdlp }}
+            io.off-line.deno=${{ needs.check.outputs.deno }}
+            io.off-line.ffmpeg=${{ needs.check.outputs.ffmpeg }}
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha
+
+  record:
+    name: Record versions
+    needs: [check, publish]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Commit .github/upstream-versions.json
+        env:
+          YTDLP: ${{ needs.check.outputs.ytdlp }}
+          DENO: ${{ needs.check.outputs.deno }}
+          FFMPEG: ${{ needs.check.outputs.ffmpeg }}
+          BASE: ${{ needs.check.outputs.base }}
+          APP_TAG: ${{ needs.check.outputs.app_tag }}
+          REASON: ${{ needs.check.outputs.reason }}
+        run: |
+          set -euo pipefail
+          jq -n --arg ytdlp "$YTDLP" --arg deno "$DENO" --arg ffmpeg "$FFMPEG" --arg base "$BASE" \
+                --arg app_tag "$APP_TAG" --arg built "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+                '{app_tag:$app_tag, ytdlp:$ytdlp, deno:$deno, ffmpeg:$ffmpeg, base:$base, built:$built}' > "$STATE_FILE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$STATE_FILE"
+          git commit -m "chore(docker): rebuilt image (${REASON})" -m "[skip ci]"
+          git push

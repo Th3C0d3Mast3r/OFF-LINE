@@ -166,6 +166,13 @@
           <button class="btn btn-ghost btn-small" type="submit">Create folder here</button>
         </form>
         <div class="save-here" id="save-here"></div>
+        <div class="fs-help" id="fs-help" hidden>
+          <h4>The container can't write here</h4>
+          <p id="fs-help-why"></p>
+          <p>Fix it once on the computer running Docker, in the folder with <code>docker-compose.yml</code>:</p>
+          <pre class="code" id="fs-help-cmd"></pre>
+          <p class="muted">Or rebuild the image as your own user: <code>OFFLINE_UID=$(id -u) OFFLINE_GID=$(id -g) docker compose up -d --build</code>. Then press Go to check again.</p>
+        </div>
       </div>
       <div class="nav-row">
         <button class="btn btn-ghost" data-go="urls">Back</button>

@@ -4,7 +4,16 @@
 #   docker compose run --rm cli      use the interactive CLI instead
 #   docker compose down              stop it
 #
-# Downloads land in ./downloads next to this file (OFFLINE_DOWNLOADS moves them).
+# Where files go: one folder of your computer is mounted at /downloads.
+# By default that's ./downloads next to this file. To save anywhere else, copy
+# .env.example to .env and set OFFLINE_DOWNLOADS to an absolute path:
+#   Linux    OFFLINE_DOWNLOADS=/home/you/Music
+#   macOS    OFFLINE_DOWNLOADS=/Users/you/Music
+#   Windows  OFFLINE_DOWNLOADS=C:/Users/you/Music
+# The folder must already exist (compose will not create it, so it can never
+# end up owned by root). On Linux it must also be writable by OFFLINE_UID/OFFLINE_GID.
+# The container only ever sees that one folder; it can't browse the rest of
+# your disk, by design.
 #
 # Security: the UI can browse /downloads and write files, so by default it is
 # only published on 127.0.0.1 (this machine). To reach it from your LAN, set
@@ -17,11 +26,17 @@ x-common: &common
   build:
     context: .
     args:
-      UID: ${UID:-1000}
-      GID: ${GID:-1000}
+      UID: ${OFFLINE_UID:-1000}
+      GID: ${OFFLINE_GID:-1000}
   image: off-line:latest
   volumes:
-    - ${OFFLINE_DOWNLOADS:-./downloads}:/downloads
+    # Long syntax on purpose: a missing folder is an error ("bind source path
+    # does not exist") instead of Docker silently creating it as root.
+    - type: bind
+      source: ${OFFLINE_DOWNLOADS:-./downloads}
+      target: /downloads
+      bind:
+        create_host_path: false
   environment:
     TZ: ${TZ:-UTC}
   # Hardening: nothing in the image is writable except /downloads and a small /tmp,
@@ -44,6 +59,7 @@ services:
     environment:
       TZ: ${TZ:-UTC}
       YTW_PUBLISHED_BIND: ${OFFLINE_BIND:-127.0.0.1}
+      YTW_HOST_DOWNLOADS: ${OFFLINE_DOWNLOADS:-./downloads}
       YTW_PASSWORD: ${OFFLINE_PASSWORD:-}
       YTW_ALLOWED_HOSTS: ${OFFLINE_HOSTNAMES:-}
     ports:

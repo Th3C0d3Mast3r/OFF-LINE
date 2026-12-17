@@ -43,6 +43,8 @@ import tools_setup  # noqa: E402
 WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 SAVE_ROOT = os.path.realpath(os.environ["YTW_SAVE_ROOT"]) if os.environ.get("YTW_SAVE_ROOT") else None
 IN_DOCKER = os.environ.get("YTW_IN_DOCKER") == "1"
+# What /downloads is called on the host (compose passes OFFLINE_DOWNLOADS through).
+HOST_DOWNLOADS = os.environ.get("YTW_HOST_DOWNLOADS") or ""
 
 PASSWORD = os.environ.get("YTW_PASSWORD") or ""
 ALLOWED_HOSTS = [h.strip().lower() for h in os.environ.get("YTW_ALLOWED_HOSTS", "").split(",") if h.strip()]
@@ -138,7 +140,21 @@ def list_dir(path):
         parent = None
     writable = exists and os.access(path, os.W_OK)
     return {"path": path, "parent": parent, "dirs": dirs, "exists": exists, "writable": writable,
-            "sep": os.sep}
+            "sep": os.sep, "access": None if writable else docker_access(path)}
+
+
+def docker_access(path):
+    """Inside Docker: explain who owns a folder we can't write to, and how to fix it."""
+    if not IN_DOCKER or not hasattr(os, "getuid"):
+        return None
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    if os.access(path, os.W_OK):
+        return None
+    return {"uid": os.getuid(), "gid": os.getgid(), "owner_uid": st.st_uid, "owner_gid": st.st_gid,
+            "host": HOST_DOWNLOADS or "./downloads"}
 
 
 def make_dir(parent, name):
@@ -148,7 +164,10 @@ def make_dir(parent, name):
     target = os.path.join(resolve_dir(parent), name)
     if not _inside_root(target):
         raise FsError("Not allowed there")
-    os.makedirs(target, exist_ok=True)
+    try:
+        os.makedirs(target, exist_ok=True)
+    except PermissionError:
+        raise FsError("No permission to create a folder here. See the note under the folder list.")
     return target
 
 
@@ -316,6 +335,7 @@ class Handler(BaseHTTPRequestHandler):
                     "js_runtime": "deno" if t["deno"] else ("node" if t["node"] else None),
                     "platform": "docker" if IN_DOCKER else sys.platform,
                     "remote": EXPOSED,
+                    "host_downloads": HOST_DOWNLOADS,
                     "save_root": SAVE_ROOT, "default_dir": core.default_save_dir(),
                     "disclaimer": core.DISCLAIMER,
                 })
@@ -485,6 +505,15 @@ def main():
     t = tools()
     print("  yt-dlp: %s" % (t["yt-dlp"] or "not found - the UI will offer to set it up"))
     print("  ffmpeg: %s" % (t["ffmpeg"] or "not found - the UI will offer to set it up"))
+    if SAVE_ROOT:
+        problem = docker_access(SAVE_ROOT)
+        if problem:
+            print("  WARNING: %s is not writable by this container (runs as %d:%d, folder owned by %d:%d)."
+                  % (SAVE_ROOT, problem["uid"], problem["gid"], problem["owner_uid"], problem["owner_gid"]))
+            print("  Fix on the host:  sudo chown -R %d:%d %s" % (problem["uid"], problem["gid"], problem["host"]))
+            print("  or rebuild as your user:  OFFLINE_UID=$(id -u) OFFLINE_GID=$(id -g) docker compose up -d --build")
+        elif HOST_DOWNLOADS:
+            print("  Downloads: %s (host)  =  %s (container)" % (HOST_DOWNLOADS, SAVE_ROOT))
     if EXPOSED:
         print("  Exposed to the network: %s" % ("password required" if PASSWORD else
                                                 "NO PASSWORD (YTW_ALLOW_NO_PASSWORD=1)"))

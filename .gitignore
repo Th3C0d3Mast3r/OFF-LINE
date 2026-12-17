@@ -6,11 +6,16 @@
 /ffprobe
 /deno
 
-/downloads*/
+/downloads*/*
+!/downloads/.gitkeep
 /urls*.txt
 *.part
 *.ytdl
 __pycache__/
 .env
 .claude
-.github
+/.github/*
+!/.github/workflows/
+!/.github/upstream-versions.json
+# Private maintainer notes
+Docker_Hub_Maintainence.md
