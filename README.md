@@ -227,11 +227,60 @@ python app/cli.py -y --dry-run --preset mp3 -d ~/Music https://www.youtube.com/w
 
 ## Docker
 
-Everything in one image: Python, yt-dlp (via pip, with its default extras), FFmpeg (Debian) and Deno (official binary). It runs the same on **Linux, Windows and macOS**, and saves to **any folder on your computer** that you choose.
+Everything in one image: Python, yt-dlp (via pip, with its default extras), FFmpeg ([BtbN build](https://github.com/BtbN/FFmpeg-Builds)) and Deno (official binary). It's built in two phases: the first downloads and unpacks everything, and only the finished pieces go into the image you run. It runs the same on **Linux, Windows and macOS**, and saves to **any folder on your computer** that you choose.
 
-You build the image yourself from this repository. Nothing is downloaded from Docker Hub except the public base images. A ready-made image on Docker Hub is planned for [v1.0.2](CHANGELOG.md#v102--planned).
+There are two ways to get it: [pull the ready-made image](#pull-the-ready-made-image) from Docker Hub (quickest), or [build it yourself](#build-it-yourself) from this repository.
 
-**You need:** [Docker Engine](https://docs.docker.com/engine/install/) with the Compose plugin on Linux, or [Docker Desktop](https://www.docker.com/products/docker-desktop/) on Windows and macOS. Check with `docker compose version`.
+**You need:** [Docker Engine](https://docs.docker.com/engine/install/) on Linux, or [Docker Desktop](https://www.docker.com/products/docker-desktop/) on Windows and macOS. On Linux, put `sudo` in front of the `docker` commands if your user isn't in the `docker` group.
+
+### Pull the ready-made image
+
+The image is [`dcodemaster/offline`](https://hub.docker.com/r/dcodemaster/offline) on Docker Hub, about 190 MB to download. No clone and no build needed:
+
+```sh
+docker pull dcodemaster/offline:latest
+```
+
+Use `dcodemaster/offline:1.0.2` instead to stay on one version. The image is built for Intel/AMD (`linux/amd64`). On ARM machines such as a Raspberry Pi, [build it yourself](#build-it-yourself).
+
+Then start it. Replace the `source` folder with the one you want your files in; it must already exist.
+
+**Linux / macOS:**
+
+```sh
+docker run -d --name off-line -p 127.0.0.1:8765:8765 \
+  --user "$(id -u):$(id -g)" \
+  -e YTW_PUBLISHED_BIND=127.0.0.1 -e YTW_HOST_DOWNLOADS="$HOME/Music" \
+  --mount type=bind,source="$HOME/Music",target=/downloads \
+  --read-only --tmpfs /tmp:size=512m --cap-drop ALL --security-opt no-new-privileges:true \
+  --restart unless-stopped dcodemaster/offline:latest
+```
+
+**Windows** (PowerShell):
+
+```powershell
+docker run -d --name off-line -p 127.0.0.1:8765:8765 `
+  -e YTW_PUBLISHED_BIND=127.0.0.1 -e YTW_HOST_DOWNLOADS="C:/Users/you/Music" `
+  --mount type=bind,source="C:/Users/you/Music",target=/downloads `
+  --read-only --tmpfs /tmp:size=512m --cap-drop ALL --security-opt no-new-privileges:true `
+  --restart unless-stopped dcodemaster/offline:latest
+```
+
+Open http://localhost:8765. To stop and remove it: `docker rm -f off-line`. Your files stay.
+
+Prefer the terminal? This runs the guided CLI once and cleans up after itself (Linux / macOS):
+
+```sh
+docker run --rm -it --user "$(id -u):$(id -g)" \
+  --mount type=bind,source="$HOME/Music",target=/downloads \
+  dcodemaster/offline:latest python app/cli.py
+```
+
+**To update:** run `docker pull dcodemaster/offline:latest`, then `docker rm -f off-line`, then the `docker run` command again.
+
+### Build it yourself
+
+This also needs the Compose plugin, which Docker Desktop includes. Check with `docker compose version`.
 
 ### 1. Get the code and pick your folder
 
@@ -295,9 +344,9 @@ Then open http://localhost:8765. To stop and remove it: `docker rm -f off-line`.
 
 `-e YTW_PUBLISHED_BIND=127.0.0.1` is required here. The container can't see where its port was published, so without it, it assumes it's exposed to the network and refuses to start without a password. Compose sets this for you. `YTW_HOST_DOWNLOADS` is optional: it only lets the UI show you the real folder name.
 
-### Updating
+### Updating an image you built
 
-The build installs the newest **stable** yt-dlp, Deno and Debian FFmpeg available on the day you build. After that, nothing updates by itself. An old yt-dlp is the most common reason YouTube downloads start failing, so rebuild every few weeks:
+The build installs the newest **stable** yt-dlp and Deno, and the current FFmpeg 8.1 build, available on the day you build. After that, nothing updates by itself. An old yt-dlp is the most common reason YouTube downloads start failing, so rebuild every few weeks:
 
 ```sh
 git pull
@@ -605,7 +654,7 @@ None of these projects are affiliated with or endorse OFF-LINE, and their binari
 |---|---|---|
 | v1.0.0 | Web UI, guided CLI, toolbox check and setup, Docker, security hardening | Released 2026-12-15 |
 | v1.0.1 | Docker on Linux, Windows and macOS, saving to any folder you choose | Released 2026-12-17 |
-| v1.0.2 | Ready-made image on Docker Hub, rebuilt automatically for new stable yt-dlp, Deno and FFmpeg releases | Planned |
+| v1.0.2 | Ready-made image on [Docker Hub](https://hub.docker.com/r/dcodemaster/offline) | Image published 2026-12-27; automatic publishing still planned |
 | v1.1.0 | Spotify support (if it can be done properly) | Planned |
 | v2.0.0 | Stable multi-source downloads | Planned |
 

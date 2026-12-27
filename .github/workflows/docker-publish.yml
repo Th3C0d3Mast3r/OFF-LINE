@@ -4,8 +4,9 @@
 #   - yt-dlp           latest stable on PyPI (nightlies are pre-releases, ignored)
 #   - Deno             latest GitHub release that isn't a pre-release, once its
 #                      official denoland/deno:bin-X.Y.Z image exists
-#   - FFmpeg           Debian's ffmpeg package in the base image (that's where
-#                      FFmpeg security fixes reach this image)
+#   - FFmpeg           latest point release of the branch set by FFMPEG_BRANCH in
+#                      the Dockerfile (binaries come from BtbN/FFmpeg-Builds; the
+#                      CVE scan can't see inside them, so keep the branch current)
 #   - python:*-slim    the base image digest (Debian + Python security updates)
 # ...and whenever you push a release tag such as v1.0.1.
 #
@@ -102,9 +103,11 @@ jobs:
           # Base image digest (Debian + Python security updates land here)
           base=$(docker buildx imagetools inspect "python:${python}-slim" | awk '/^Digest:/{print $2; exit}')
 
-          # FFmpeg as Debian ships it in that base image
-          ffmpeg=$(docker run --rm "python:${python}-slim" sh -c \
-                   'apt-get update -qq >/dev/null 2>&1 && apt-cache policy ffmpeg' | awk '/Candidate:/{print $2}')
+          # FFmpeg: newest stable point release of the branch pinned in the Dockerfile
+          branch=$(sed -nE 's/^ARG FFMPEG_BRANCH=([0-9.]+).*/\1/p' Dockerfile | head -1)
+          [ -n "$branch" ] || { echo "::error::FFMPEG_BRANCH not found in Dockerfile"; exit 1; }
+          ffmpeg=$(git ls-remote --tags --refs https://github.com/FFmpeg/FFmpeg "n${branch}*" \
+                   | sed -nE 's|.*refs/tags/n([0-9]+(\.[0-9]+)+)$|\1|p' | sort -V | tail -1)
 
           for v in ytdlp deno base ffmpeg; do
             [ -n "${!v}" ] || { echo "::error::Could not determine $v"; exit 1; }
@@ -135,7 +138,7 @@ jobs:
             echo "### Upstream check"
             echo "| | version |"; echo "|---|---|"
             echo "| OFF-LINE | $app_tag |"; echo "| yt-dlp | $ytdlp |"; echo "| Deno | $deno |"
-            echo "| FFmpeg (Debian) | $ffmpeg |"; echo "| python:${python}-slim | \`${base:7:12}\` |"
+            echo "| FFmpeg | $ffmpeg |"; echo "| python:${python}-slim | \`${base:7:12}\` |"
             echo; echo "**Rebuild:** $changed ${reason:+(${reason%; })}"
           } >> "$GITHUB_STEP_SUMMARY"
 

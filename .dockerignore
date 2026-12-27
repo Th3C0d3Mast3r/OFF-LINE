@@ -1,4 +1,4 @@
-# Keep the build context small: only app/, LICENSE and README.md are copied.
+# Keep the build context small: only app/ and LICENSE are copied.
 .git
 .gitignore
 .claude

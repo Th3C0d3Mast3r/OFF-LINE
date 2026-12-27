@@ -37,7 +37,8 @@ Nothing here is built yet. The scope may change before release.
 **Goal:** a ready-made image on Docker Hub, so nobody has to build it.
 
 - Published as `<user>/offline` for `linux/amd64` and `linux/arm64`, tagged `1.0.2`, `1.0`, `1`, `latest`, plus a dated tag for every rebuild.
-- Rebuilt automatically when yt-dlp, Deno or Debian's FFmpeg ships a new **stable** release (pre-releases and nightlies are ignored), or when the base image gets security updates.
+- Rebuilt automatically when yt-dlp, Deno or FFmpeg (8.1 series) ships a new **stable** release (pre-releases and nightlies are ignored), or when the base image gets security updates.
+- A much smaller image: a two-phase build that leaves the build tools behind and replaces Debian's FFmpeg package (about 490 MB with its dependencies) with a self-contained one.
 - Each build is scanned, and not published if it has a critical vulnerability that already has a fix.
 
 The GitHub Actions workflow for this is already in the repository, but it stays switched off (every run is skipped) until Docker Hub credentials are configured. Building the image yourself, as in v1.0.1, keeps working.
